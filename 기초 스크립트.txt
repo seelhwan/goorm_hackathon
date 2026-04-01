@@ -1,0 +1,787 @@
+최소 구성만 남겨서, 바로 만들 수 있는 형태로 줄여서 잡아볼게.
+이번에는 필수 5개 + 있으면 좋음 2개만 기준으로, React에서 바로 시작 가능한 구조와 코드 뼈대 중심으로 정리하겠다.
+
+11s 동안 생각함
+
+좋아. 그럼 해커톤용 최소 구성만 남겨서,
+React에서 바로 구현 가능한 수준으로 정리해줄게.
+
+이번 목표는 딱 이거야.
+
+구현 범위
+필수
+사이드바 레이아웃
+프로젝트 목록
+프로젝트 생성
+문서 목록
+문서 검토 화면
+있으면 좋음
+권한별 문서 전용 페이지
+멤버 관리 화면
+
+즉, 너무 큰 서비스 말고 데모가 자연스럽게 흐르는 최소 프론트를 만드는 거야.
+
+1. 최소 페이지 구조
+
+이 정도면 충분해.
+
+/projects                    // 프로젝트 목록
+/projects/new                // 프로젝트 생성
+/projects/:projectId         // 프로젝트 상세 + 문서 목록
+/projects/:projectId/review/:documentId   // 문서 검토
+/projects/:projectId/view/:documentId     // (선택) 권한별 문서 보기
+/projects/:projectId/members              // (선택) 멤버 관리
+2. 최소 폴더 구조
+src/
+  api/
+    client.ts
+    project.ts
+    document.ts
+
+  components/
+    layout/
+      AppLayout.tsx
+      Sidebar.tsx
+
+    project/
+      ProjectCard.tsx
+      ProjectForm.tsx
+
+    document/
+      DocumentCard.tsx
+      ReviewTabs.tsx
+      SensitiveItemList.tsx
+      DocumentViewer.tsx
+
+    common/
+      Button.tsx
+      Badge.tsx
+      Input.tsx
+      TextArea.tsx
+
+  pages/
+    ProjectListPage.tsx
+    ProjectCreatePage.tsx
+    ProjectDetailPage.tsx
+    DocumentReviewPage.tsx
+    DocumentViewPage.tsx        // 선택
+    MemberManagePage.tsx        // 선택
+
+  routes/
+    router.tsx
+
+  types/
+    project.ts
+    document.ts
+
+  App.tsx
+  main.tsx
+3. 최소 타입 정의
+types/project.ts
+export type UserLevel = "L1" | "L2" | "L3";
+export type ProjectStatus = "IN_PROGRESS" | "DONE";
+
+export interface Project {
+  id: string;
+  name: string;
+  period: string;
+  status: ProjectStatus;
+  description?: string;
+}
+types/document.ts
+import type { UserLevel } from "./project";
+
+export type DocumentStatus = "ANALYZED" | "PENDING_APPROVAL" | "PUBLISHED";
+
+export interface DocumentItem {
+  id: string;
+  name: string;
+  uploadedBy: string;
+  date: string;
+  status: DocumentStatus;
+}
+
+export interface SensitiveItem {
+  id: string;
+  label: string;
+  original: string;
+  l1: string;
+  l2: string;
+  l3: string;
+}
+
+export interface DocumentReview {
+  documentId: string;
+  title: string;
+  previews: Record<UserLevel, string>;
+  sensitiveItems: SensitiveItem[];
+  aiComment: string;
+}
+4. 최소 API 가정
+
+백엔드는 있다고 했으니까 프론트에서는 이렇게만 쓰면 돼.
+
+api/client.ts
+import axios from "axios";
+
+export const api = axios.create({
+  baseURL: "/api",
+});
+api/project.ts
+import { api } from "./client";
+import type { Project } from "../types/project";
+
+export const fetchProjects = async () => {
+  const { data } = await api.get<Project[]>("/projects");
+  return data;
+};
+
+export const createProject = async (payload: {
+  name: string;
+  period: string;
+  description: string;
+}) => {
+  const { data } = await api.post("/projects", payload);
+  return data;
+};
+
+export const fetchProjectDetail = async (projectId: string) => {
+  const { data } = await api.get<Project>(`/projects/${projectId}`);
+  return data;
+};
+api/document.ts
+import { api } from "./client";
+import type { DocumentItem, DocumentReview } from "../types/document";
+import type { UserLevel } from "../types/project";
+
+export const fetchDocuments = async (projectId: string) => {
+  const { data } = await api.get<DocumentItem[]>(`/projects/${projectId}/documents`);
+  return data;
+};
+
+export const fetchDocumentReview = async (projectId: string, documentId: string) => {
+  const { data } = await api.get<DocumentReview>(
+    `/projects/${projectId}/documents/${documentId}/review`
+  );
+  return data;
+};
+
+export const approveDocument = async (projectId: string, documentId: string) => {
+  const { data } = await api.post(
+    `/projects/${projectId}/documents/${documentId}/approve`
+  );
+  return data;
+};
+
+export const fetchDocumentView = async (
+  projectId: string,
+  documentId: string,
+  level: UserLevel
+) => {
+  const { data } = await api.get(
+    `/projects/${projectId}/documents/${documentId}/view`,
+    { params: { level } }
+  );
+  return data;
+};
+5. 가장 먼저 만들 공통 레이아웃
+components/layout/Sidebar.tsx
+import { Link, useLocation } from "react-router-dom";
+
+export default function Sidebar() {
+  const { pathname } = useLocation();
+
+  const menus = [
+    { label: "프로젝트", path: "/projects" },
+  ];
+
+  return (
+    <aside className="w-64 min-h-screen bg-neutral-950 text-white border-r border-neutral-800 p-4">
+      <h1 className="text-xl font-bold mb-8">Secure Groupware</h1>
+
+      <nav className="space-y-2">
+        {menus.map((menu) => {
+          const active = pathname.startsWith(menu.path);
+          return (
+            <Link
+              key={menu.path}
+              to={menu.path}
+              className={`block rounded-lg px-4 py-3 ${
+                active ? "bg-white text-black" : "text-neutral-300 hover:bg-neutral-900"
+              }`}
+            >
+              {menu.label}
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="mt-auto pt-10 text-sm text-neutral-400">
+        박책임 · L3
+      </div>
+    </aside>
+  );
+}
+components/layout/AppLayout.tsx
+import { Outlet } from "react-router-dom";
+import Sidebar from "./Sidebar";
+
+export default function AppLayout() {
+  return (
+    <div className="flex bg-neutral-900 min-h-screen text-white">
+      <Sidebar />
+      <main className="flex-1 p-8">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+6. 프로젝트 목록 페이지
+components/project/ProjectCard.tsx
+import { useNavigate } from "react-router-dom";
+import type { Project } from "../../types/project";
+
+interface Props {
+  project: Project;
+}
+
+export default function ProjectCard({ project }: Props) {
+  const navigate = useNavigate();
+
+  return (
+    <div
+      onClick={() => navigate(`/projects/${project.id}`)}
+      className="cursor-pointer rounded-2xl border border-neutral-700 bg-neutral-950 p-5 hover:border-neutral-500"
+    >
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-lg font-semibold">{project.name}</h3>
+        <span className="text-xs rounded-full border px-2 py-1">
+          {project.status === "IN_PROGRESS" ? "진행중" : "완료"}
+        </span>
+      </div>
+      <p className="text-sm text-neutral-400">{project.period}</p>
+      {project.description && (
+        <p className="text-sm text-neutral-300 mt-3 line-clamp-2">{project.description}</p>
+      )}
+    </div>
+  );
+}
+pages/ProjectListPage.tsx
+import { Link } from "react-router-dom";
+import ProjectCard from "../components/project/ProjectCard";
+import type { Project } from "../types/project";
+
+const mockProjects: Project[] = [
+  {
+    id: "1",
+    name: "오픈뱅킹 3.0 연동",
+    period: "2024.06.01 ~ 2025.03.31",
+    status: "IN_PROGRESS",
+    description: "AI 기반 문서 권한 제어 프로젝트",
+  },
+  {
+    id: "2",
+    name: "가맹점 수수료 개편",
+    period: "2024.04.10 ~ 2024.12.20",
+    status: "DONE",
+    description: "민감정보 자동 분류 및 레벨별 노출 제어",
+  },
+];
+
+export default function ProjectListPage() {
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-8">
+        <h2 className="text-2xl font-bold">프로젝트</h2>
+        <Link
+          to="/projects/new"
+          className="rounded-xl bg-white text-black px-4 py-2 font-medium"
+        >
+          + 프로젝트 생성
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {mockProjects.map((project) => (
+          <ProjectCard key={project.id} project={project} />
+        ))}
+      </div>
+    </div>
+  );
+}
+7. 프로젝트 생성 페이지
+components/project/ProjectForm.tsx
+import { useState } from "react";
+
+interface Props {
+  onSubmit: (values: {
+    name: string;
+    period: string;
+    description: string;
+  }) => void;
+}
+
+export default function ProjectForm({ onSubmit }: Props) {
+  const [name, setName] = useState("");
+  const [period, setPeriod] = useState("");
+  const [description, setDescription] = useState("");
+
+  return (
+    <div className="max-w-2xl space-y-4">
+      <div>
+        <label className="block mb-2 text-sm text-neutral-300">프로젝트명</label>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="w-full rounded-xl bg-neutral-950 border border-neutral-700 px-4 py-3"
+        />
+      </div>
+
+      <div>
+        <label className="block mb-2 text-sm text-neutral-300">기간</label>
+        <input
+          value={period}
+          onChange={(e) => setPeriod(e.target.value)}
+          placeholder="2024.06.01 ~ 2025.03.31"
+          className="w-full rounded-xl bg-neutral-950 border border-neutral-700 px-4 py-3"
+        />
+      </div>
+
+      <div>
+        <label className="block mb-2 text-sm text-neutral-300">개요</label>
+        <textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          rows={5}
+          className="w-full rounded-xl bg-neutral-950 border border-neutral-700 px-4 py-3"
+        />
+      </div>
+
+      <button
+        onClick={() => onSubmit({ name, period, description })}
+        className="rounded-xl bg-white text-black px-4 py-2 font-medium"
+      >
+        생성하기
+      </button>
+    </div>
+  );
+}
+pages/ProjectCreatePage.tsx
+import { useNavigate } from "react-router-dom";
+import ProjectForm from "../components/project/ProjectForm";
+
+export default function ProjectCreatePage() {
+  const navigate = useNavigate();
+
+  const handleSubmit = (values: {
+    name: string;
+    period: string;
+    description: string;
+  }) => {
+    console.log("create project", values);
+    navigate("/projects");
+  };
+
+  return (
+    <div>
+      <h2 className="text-2xl font-bold mb-8">프로젝트 생성</h2>
+      <ProjectForm onSubmit={handleSubmit} />
+    </div>
+  );
+}
+8. 프로젝트 상세 + 문서 목록 페이지
+components/document/DocumentCard.tsx
+import { useNavigate, useParams } from "react-router-dom";
+import type { DocumentItem } from "../../types/document";
+
+interface Props {
+  document: DocumentItem;
+}
+
+export default function DocumentCard({ document }: Props) {
+  const navigate = useNavigate();
+  const { projectId } = useParams();
+
+  return (
+    <div
+      onClick={() => navigate(`/projects/${projectId}/review/${document.id}`)}
+      className="cursor-pointer rounded-2xl border border-neutral-700 bg-neutral-950 p-5 hover:border-neutral-500"
+    >
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="font-semibold">{document.name}</h3>
+        <span className="text-xs rounded-full border px-2 py-1">
+          {document.status}
+        </span>
+      </div>
+      <p className="text-sm text-neutral-400">{document.uploadedBy}</p>
+      <p className="text-sm text-neutral-500 mt-1">{document.date}</p>
+    </div>
+  );
+}
+pages/ProjectDetailPage.tsx
+import { Link, useParams } from "react-router-dom";
+import DocumentCard from "../components/document/DocumentCard";
+import type { DocumentItem } from "../types/document";
+
+const mockDocuments: DocumentItem[] = [
+  {
+    id: "d1",
+    name: "가맹점_계약_현황.pdf",
+    uploadedBy: "박책임",
+    date: "2026-03-31",
+    status: "PENDING_APPROVAL",
+  },
+  {
+    id: "d2",
+    name: "기술_명세서_v2.pdf",
+    uploadedBy: "김대리",
+    date: "2026-03-30",
+    status: "ANALYZED",
+  },
+];
+
+export default function ProjectDetailPage() {
+  const { projectId } = useParams();
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-8">
+        <div>
+          <h2 className="text-2xl font-bold">프로젝트 상세</h2>
+          <p className="text-neutral-400 mt-1">프로젝트 ID: {projectId}</p>
+        </div>
+
+        <div className="flex gap-3">
+          <Link
+            to={`/projects/${projectId}/members`}
+            className="rounded-xl border border-neutral-600 px-4 py-2"
+          >
+            멤버 관리
+          </Link>
+          <button className="rounded-xl bg-white text-black px-4 py-2">
+            + 문서 등록
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {mockDocuments.map((document) => (
+          <DocumentCard key={document.id} document={document} />
+        ))}
+      </div>
+    </div>
+  );
+}
+9. 문서 검토 화면 — 핵심 페이지
+
+이 페이지가 제일 중요하다.
+여기만 잘 만들면 데모가 산다.
+
+components/document/ReviewTabs.tsx
+import type { UserLevel } from "../../types/project";
+
+interface Props {
+  level: UserLevel;
+  onChange: (level: UserLevel) => void;
+}
+
+export default function ReviewTabs({ level, onChange }: Props) {
+  const levels: UserLevel[] = ["L1", "L2", "L3"];
+
+  return (
+    <div className="flex gap-2 mb-4">
+      {levels.map((item) => (
+        <button
+          key={item}
+          onClick={() => onChange(item)}
+          className={`rounded-xl px-4 py-2 ${
+            level === item ? "bg-white text-black" : "bg-neutral-800 text-white"
+          }`}
+        >
+          {item}
+        </button>
+      ))}
+    </div>
+  );
+}
+components/document/DocumentViewer.tsx
+interface Props {
+  title: string;
+  content: string;
+}
+
+export default function DocumentViewer({ title, content }: Props) {
+  return (
+    <div className="rounded-2xl border border-neutral-700 bg-neutral-950 p-6">
+      <h3 className="text-xl font-semibold mb-4">{title}</h3>
+      <div className="whitespace-pre-wrap text-neutral-200 leading-7">
+        {content}
+      </div>
+    </div>
+  );
+}
+components/document/SensitiveItemList.tsx
+import type { SensitiveItem } from "../../types/document";
+
+interface Props {
+  items: SensitiveItem[];
+}
+
+export default function SensitiveItemList({ items }: Props) {
+  return (
+    <div className="rounded-2xl border border-neutral-700 bg-neutral-950 p-6">
+      <h3 className="text-lg font-semibold mb-4">민감정보 탐지 항목</h3>
+      <div className="space-y-4">
+        {items.map((item) => (
+          <div key={item.id} className="border border-neutral-800 rounded-xl p-4">
+            <p className="font-medium mb-2">{item.label}</p>
+            <p className="text-sm text-neutral-400">원문: {item.original}</p>
+            <p className="text-sm text-neutral-300 mt-2">L1: {item.l1}</p>
+            <p className="text-sm text-neutral-300">L2: {item.l2}</p>
+            <p className="text-sm text-neutral-300">L3: {item.l3}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+pages/DocumentReviewPage.tsx
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import ReviewTabs from "../components/document/ReviewTabs";
+import DocumentViewer from "../components/document/DocumentViewer";
+import SensitiveItemList from "../components/document/SensitiveItemList";
+import type { DocumentReview } from "../types/document";
+import type { UserLevel } from "../types/project";
+
+const mockReview: DocumentReview = {
+  documentId: "d1",
+  title: "가맹점 계약 현황 보고서",
+  previews: {
+    L1: "전략적 제휴사와 결제 수수료 구조를 조정하여 서비스 경쟁력을 강화한다.",
+    L2: "국내 주요 카드사와 결제 수수료를 경쟁력 확보 수준으로 조정한다.",
+    L3: "A카드사와 결제 건당 수수료를 기존 15원에서 12원으로 인하한다.",
+  },
+  sensitiveItems: [
+    {
+      id: "1",
+      label: "카드사명",
+      original: "A카드사",
+      l1: "전략적 제휴사",
+      l2: "국내 주요 카드사",
+      l3: "A카드사",
+    },
+    {
+      id: "2",
+      label: "수수료 정보",
+      original: "15원 → 12원",
+      l1: "수수료 구조 조정",
+      l2: "경쟁력 확보 수준",
+      l3: "15원 → 12원",
+    },
+  ],
+  aiComment: "수수료율 및 거래 조건은 L3 중심 공개를 권장합니다.",
+};
+
+export default function DocumentReviewPage() {
+  const { projectId, documentId } = useParams();
+  const navigate = useNavigate();
+  const [level, setLevel] = useState<UserLevel>("L1");
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-8">
+        <div>
+          <h2 className="text-2xl font-bold">문서 검토</h2>
+          <p className="text-neutral-400 mt-1">
+            프로젝트 {projectId} / 문서 {documentId}
+          </p>
+        </div>
+
+        <div className="flex gap-3">
+          <button className="rounded-xl border border-neutral-600 px-4 py-2">
+            수정 저장
+          </button>
+          <button
+            onClick={() => navigate(`/projects/${projectId}/view/${documentId}`)}
+            className="rounded-xl border border-neutral-600 px-4 py-2"
+          >
+            권한별 보기
+          </button>
+          <button className="rounded-xl bg-white text-black px-4 py-2">
+            승인
+          </button>
+        </div>
+      </div>
+
+      <ReviewTabs level={level} onChange={setLevel} />
+
+      <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-6">
+        <div className="space-y-4">
+          <DocumentViewer
+            title={`${mockReview.title} - ${level} 미리보기`}
+            content={mockReview.previews[level]}
+          />
+
+          <div className="rounded-2xl border border-neutral-700 bg-neutral-950 p-6">
+            <h3 className="text-lg font-semibold mb-3">AI 제안</h3>
+            <p className="text-neutral-300">{mockReview.aiComment}</p>
+          </div>
+        </div>
+
+        <SensitiveItemList items={mockReview.sensitiveItems} />
+      </div>
+    </div>
+  );
+}
+10. 있으면 좋은 기능 1 — 권한별 문서 보기
+pages/DocumentViewPage.tsx
+import { useState } from "react";
+import { useParams } from "react-router-dom";
+import ReviewTabs from "../components/document/ReviewTabs";
+import DocumentViewer from "../components/document/DocumentViewer";
+import type { UserLevel } from "../types/project";
+
+const previews = {
+  L1: "전략적 제휴사와 결제 수수료 구조를 조정하여 서비스 경쟁력을 강화한다.",
+  L2: "국내 주요 카드사와 결제 수수료를 경쟁력 확보 수준으로 조정한다.",
+  L3: "A카드사와 결제 건당 수수료를 기존 15원에서 12원으로 인하한다.",
+};
+
+export default function DocumentViewPage() {
+  const { documentId } = useParams();
+  const [level, setLevel] = useState<UserLevel>("L1");
+
+  return (
+    <div>
+      <h2 className="text-2xl font-bold mb-8">권한별 문서 보기</h2>
+      <ReviewTabs level={level} onChange={setLevel} />
+      <DocumentViewer
+        title={`문서 ${documentId} - ${level} 보기`}
+        content={previews[level]}
+      />
+    </div>
+  );
+}
+11. 있으면 좋은 기능 2 — 멤버 관리
+pages/MemberManagePage.tsx
+const members = [
+  { id: "1", name: "박책임", role: "관리자", level: "L3" },
+  { id: "2", name: "김대리", role: "실무자", level: "L2" },
+  { id: "3", name: "이신입", role: "열람자", level: "L1" },
+];
+
+export default function MemberManagePage() {
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-8">
+        <h2 className="text-2xl font-bold">멤버 관리</h2>
+        <button className="rounded-xl bg-white text-black px-4 py-2">
+          + 멤버 추가
+        </button>
+      </div>
+
+      <div className="rounded-2xl border border-neutral-700 bg-neutral-950 overflow-hidden">
+        <table className="w-full text-left">
+          <thead className="bg-neutral-900">
+            <tr>
+              <th className="px-4 py-3">이름</th>
+              <th className="px-4 py-3">역할</th>
+              <th className="px-4 py-3">권한</th>
+            </tr>
+          </thead>
+          <tbody>
+            {members.map((member) => (
+              <tr key={member.id} className="border-t border-neutral-800">
+                <td className="px-4 py-3">{member.name}</td>
+                <td className="px-4 py-3">{member.role}</td>
+                <td className="px-4 py-3">{member.level}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+12. 라우터 연결
+routes/router.tsx
+import { createBrowserRouter } from "react-router-dom";
+import AppLayout from "../components/layout/AppLayout";
+import ProjectListPage from "../pages/ProjectListPage";
+import ProjectCreatePage from "../pages/ProjectCreatePage";
+import ProjectDetailPage from "../pages/ProjectDetailPage";
+import DocumentReviewPage from "../pages/DocumentReviewPage";
+import DocumentViewPage from "../pages/DocumentViewPage";
+import MemberManagePage from "../pages/MemberManagePage";
+
+export const router = createBrowserRouter([
+  {
+    path: "/",
+    element: <AppLayout />,
+    children: [
+      { path: "/projects", element: <ProjectListPage /> },
+      { path: "/projects/new", element: <ProjectCreatePage /> },
+      { path: "/projects/:projectId", element: <ProjectDetailPage /> },
+      { path: "/projects/:projectId/review/:documentId", element: <DocumentReviewPage /> },
+      { path: "/projects/:projectId/view/:documentId", element: <DocumentViewPage /> },
+      { path: "/projects/:projectId/members", element: <MemberManagePage /> },
+    ],
+  },
+]);
+App.tsx
+import { RouterProvider } from "react-router-dom";
+import { router } from "./routes/router";
+
+export default function App() {
+  return <RouterProvider router={router} />;
+}
+main.tsx
+import React from "react";
+import ReactDOM from "react-dom/client";
+import App from "./App";
+import "./index.css";
+
+ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+13. 지금 이 정도만 구현하면 되는 이유
+
+이 구성이면 데모에서 아래 흐름이 다 보여.
+
+프로젝트 목록 진입
+프로젝트 생성
+프로젝트 상세 진입
+문서 목록 확인
+문서 검토에서 AI 결과 확인
+L1/L2/L3 전환 확인
+승인
+권한별 문서 보기
+멤버 권한 관리도 설명 가능
+
+즉, 서비스의 핵심 메시지인
+“AI가 문서를 분석하고, 권한별로 다른 내용을 제공한다”
+를 충분히 보여줄 수 있어.
+
+14. 진짜 최소 구현 우선순위
+
+이 순서로 만들면 된다.
+
+1순위
+AppLayout
+ProjectListPage
+ProjectCreatePage
+ProjectDetailPage
+DocumentReviewPage
+2순위
+DocumentViewPage
+MemberManagePage
+15. 한 줄 정리
+
+지금 너는 복잡한 서비스 전체를 만들 필요 없고,
+프로젝트 → 문서 → AI 검토 → 권한별 보기 흐름만 살아 있게 만들면 된다.
+
+원하면 다음 답변에서 바로
+Vite로 시작하는 React 초기 세팅부터 파일별 전체 코드를 이어서 한 번에 정리해줄게.
