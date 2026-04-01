@@ -8,3 +8,10 @@ export interface Project {
   status: ProjectStatus;
   description?: string;
 }
+
+export interface Member {
+  id: string;
+  name: string;
+  role: string;
+  level: UserLevel;
+}

@@ -1,8 +1,10 @@
 ﻿import { Link } from "react-router-dom";
 import ProjectCard from "../components/project/ProjectCard";
-import { mockProjects } from "../data/mockData";
+import { useAppData } from "../store/AppDataContext";
 
 export default function ProjectListPage() {
+  const { projects } = useAppData();
+
   return (
     <div>
       <div className="page-header">
@@ -13,7 +15,7 @@ export default function ProjectListPage() {
       </div>
 
       <div className="grid-2">
-        {mockProjects.map((project) => (
+        {projects.map((project) => (
           <ProjectCard key={project.id} project={project} />
         ))}
       </div>

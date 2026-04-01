@@ -1,16 +1,18 @@
 ﻿import { useNavigate } from "react-router-dom";
 import ProjectForm from "../components/project/ProjectForm";
+import { useAppData } from "../store/AppDataContext";
 
 export default function ProjectCreatePage() {
   const navigate = useNavigate();
+  const { createProject } = useAppData();
 
   const handleSubmit = (values: {
     name: string;
     period: string;
     description: string;
   }) => {
-    console.log("프로젝트 생성:", values);
-    navigate("/projects");
+    const projectId = createProject(values);
+    navigate(`/projects/${projectId}`);
   };
 
   return (

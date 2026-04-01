@@ -4,6 +4,7 @@ export type DocumentStatus = "ANALYZED" | "PENDING_APPROVAL" | "PUBLISHED";
 
 export interface DocumentItem {
   id: string;
+  projectId: string;
   name: string;
   uploadedBy: string;
   date: string;

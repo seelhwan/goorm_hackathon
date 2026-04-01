@@ -2,12 +2,19 @@
 import { useParams } from "react-router-dom";
 import DocumentViewer from "../components/document/DocumentViewer";
 import ReviewTabs from "../components/document/ReviewTabs";
-import { mockReview } from "../data/mockData";
+import { useAppData } from "../store/AppDataContext";
 import type { UserLevel } from "../types/project";
 
 export default function DocumentViewPage() {
   const { documentId } = useParams();
   const [level, setLevel] = useState<UserLevel>("L1");
+  const { reviews } = useAppData();
+
+  const review = documentId ? reviews[documentId] : undefined;
+
+  if (!documentId || !review) {
+    return <div className="card">문서를 찾을 수 없습니다.</div>;
+  }
 
   return (
     <div>
@@ -19,8 +26,8 @@ export default function DocumentViewPage() {
       <ReviewTabs level={level} onChange={setLevel} />
 
       <DocumentViewer
-        title={`${mockReview.title} - ${level} 보기`}
-        content={mockReview.previews[level]}
+        title={`${review.title} - ${level} 보기`}
+        content={review.previews[level]}
       />
     </div>
   );
